@@ -1,0 +1,143 @@
+syntax = "proto3";
+
+package dfs;
+
+// Servicio expuesto por cada nodo Worker (daemon)
+service WorkerService {
+  // Verificación de disponibilidad, salud y telemetría de almacenamiento
+  rpc SendHeartbeat (HeartbeatRequest) returns (HeartbeatResponse);
+
+  // Streaming bidireccional/cliente para almacenamiento por bloques con verificación
+  rpc StoreChunk (stream StoreChunkRequest) returns (StoreChunkResponse);
+
+  // Streaming de salida para recuperación por chunks
+  rpc RetrieveChunk (RetrieveChunkRequest) returns (stream RetrieveChunkResponse);
+
+  // Eliminación granular por archivo o por versión específica
+  rpc DeleteChunk (DeleteChunkRequest) returns (DeleteChunkResponse);
+
+  // Auditoría rápida de bloques para reconciliación en caso de inconsistencia
+  rpc ListStoredChunks (ListStoredChunksRequest) returns (ListStoredChunksResponse);
+}
+
+// Servicio expuesto por el Orquestador para control y registro de los Workers
+service OrchestratorService {
+  // Recepción periódica de latidos, telemetría y registro de Workers
+  rpc SendHeartbeat (HeartbeatRequest) returns (HeartbeatResponse);
+}
+
+// ----------------------------------------------------------------------------
+// Modelos de Heartbeat y Telemetría
+// ----------------------------------------------------------------------------
+
+enum NodeStatus {
+  NODE_STATUS_UNSPECIFIED = 0;
+  NODE_STATUS_HEALTHY = 1;
+  NODE_STATUS_DEGRADED = 2; // Poco disco o alta carga
+  NODE_STATUS_DRAINING = 3; // En mantenimiento, no recibir nuevos chunks
+}
+
+message HeartbeatRequest {
+  string node_id = 1;                     // UUID v4 del worker
+  NodeStatus status = 2;                  // Estado operativo del nodo
+  uint64 total_disk_bytes = 3;            // Capacidad física total
+  uint64 available_disk_bytes = 4;        // Espacio disponible libre
+  uint64 stored_chunks_count = 5;         // Cantidad de bloques locales
+  float cpu_usage_pct = 6;                // Carga actual para balanceador
+  int64 timestamp_epoch_ms = 7;           // Marca de tiempo del worker
+  string advertised_address = 8;          // IP:PUERTO accesible para gRPC anunciada por el worker
+}
+
+message HeartbeatResponse {
+  bool acknowledged = 1;
+  int64 server_time_epoch_ms = 2;         // Detección de drift en relojes
+  bool trigger_full_sync = 3;             // Solicita al worker re-auditar su disco
+}
+
+// ----------------------------------------------------------------------------
+// Modelos de Almacenamiento (Streaming)
+// ----------------------------------------------------------------------------
+
+enum StorageErrorCode {
+  STORAGE_ERROR_NONE = 0;
+  STORAGE_ERROR_DISK_FULL = 1;
+  STORAGE_ERROR_CHECKSUM_MISMATCH = 2;
+  STORAGE_ERROR_CHUNK_ALREADY_EXISTS = 3;
+  STORAGE_ERROR_IO_FAILURE = 4;
+  STORAGE_ERROR_INVALID_METADATA = 5;
+}
+
+message ChunkMetadata {
+  string file_id = 1;                     // Identificador lógico del archivo
+  uint32 version = 2;                     // Versión del archivo
+  uint32 chunk_index = 3;                 // Posición del bloque (0, 1, 2...)
+  uint64 total_chunk_size = 4;            // Tamaño total esperado del bloque en bytes
+  string sha256_checksum = 5;             // Hash SHA-256 para validación
+}
+
+message StoreChunkRequest {
+  oneof payload {
+    // El primer mensaje del stream DEBE ser el encabezado de metadatos
+    ChunkMetadata metadata = 1;
+    // Los mensajes subsecuentes transportan fragmentos de bytes (ej. 64KB por paquete)
+    bytes data = 2;
+  }
+}
+
+message StoreChunkResponse {
+  bool success = 1;
+  StorageErrorCode error_code = 2;
+  string message = 3;                     // Detalle legible en caso de error
+  string verified_sha256 = 4;             // Hash calculado por el worker al persistir
+  uint64 bytes_written = 5;               // Total de bytes escritos en disco
+}
+
+// ----------------------------------------------------------------------------
+// Modelos de Recuperación (Streaming)
+// ----------------------------------------------------------------------------
+
+message RetrieveChunkRequest {
+  string file_id = 1;
+  uint32 version = 2;
+  uint32 chunk_index = 3;
+  uint64 offset = 4;                      // Soporte para reanudación de descargas
+}
+
+message RetrieveChunkResponse {
+  oneof payload {
+    ChunkMetadata metadata = 1;           // Información del chunk devuelto
+    bytes data = 2;                       // Datos en crudo por streaming
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Modelos de Mantenimiento y Auditoría
+// ----------------------------------------------------------------------------
+
+message DeleteChunkRequest {
+  string file_id = 1;
+  uint32 version = 2;                     // 0 = borrar todas las versiones
+  uint32 chunk_index = 3;
+}
+
+message DeleteChunkResponse {
+  bool success = 1;
+  uint32 chunks_deleted = 2;
+  string message = 3;
+}
+
+message ListStoredChunksRequest {
+  string file_id = 1;                     // Opcional: filtrar por un archivo específico
+}
+
+message StoredChunkInfo {
+  string file_id = 1;
+  uint32 version = 2;
+  uint32 chunk_index = 3;
+  uint64 size_bytes = 4;
+  string sha256_checksum = 5;
+}
+
+message ListStoredChunksResponse {
+  repeated StoredChunkInfo chunks = 1;
+}
