@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    interpolate-size: allow-keywords;
+    --in-oklab: ;
+    --apple-bg: #000000;
+    --apple-surface: rgba(28, 28, 30, 0.72);
+    --apple-surface-elevated: rgba(44, 44, 46, 0.78);
+    --apple-border: rgba(255, 255, 255, 0.09);
+    --apple-accent: #0a84ff;
+    --apple-green: #30d158;
+    --apple-amber: #ff9f0a;
+    --apple-red: #ff453a;
+  }
+
+  @supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+      --in-oklab: in oklab;
+    }
+  }
+
+  html {
+    background-color: var(--apple-bg);
+    color: #f5f5f7;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #050507;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, color-mix(in oklab, #0a84ff 16%, transparent), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 85% 10%, color-mix(in oklab, #5e5ce6 10%, transparent), transparent 65%);
+    color: #f5f5f7;
+    text-align: start;
+  }
+
+  h1, h2, h3 {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+    text-wrap: balance;
+    letter-spacing: -0.022em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Accesibilidad de foco y feedback natural (modern-web-guidance) */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #0a84ff;
+    outline-offset: 2px;
+  }
+
+  :where(button, a) {
+    transition:
+      background-color 150ms ease-out,
+      border-color 150ms ease-out,
+      color 150ms ease-out,
+      box-shadow 150ms ease-out,
+      transform 140ms ease-out,
+      opacity 150ms ease-out;
+  }
+
+  :where(button):not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+/* Superficies Apple Vibrancy & Layered Shadows */
+.apple-glass {
+  background: rgba(28, 28, 30, 0.68);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
+    0 12px 32px -8px rgba(0, 0, 0, 0.55),
+    0 2px 6px -1px rgba(0, 0, 0, 0.35);
+}
+
+.apple-glass-subtle {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset;
+}
+
+.apple-modal-panel {
+  background: rgba(28, 28, 30, 0.88);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.08) inset,
+    0 32px 64px -12px rgba(0, 0, 0, 0.78),
+    0 8px 20px -4px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes apple-modal-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  .animate-apple-modal {
+    animation: apple-modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
