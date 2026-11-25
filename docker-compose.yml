@@ -1,0 +1,120 @@
+services:
+  orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: orchestrator
+    image: dfs-orchestrator:latest
+    container_name: dfs-orchestrator
+    ports:
+      - "3000:3000"
+      - "50050:50050"
+    volumes:
+      - ./data/orchestrator:/data
+    environment:
+      - DFS_ORCHESTRATOR_BIND_ADDR=0.0.0.0:50050
+      - DFS_HTTP_BIND_ADDR=0.0.0.0:3000
+      - DFS_DATABASE_URL=sqlite:///data/metadata.db?mode=rwc
+      - DFS_REPLICATION_FACTOR=2
+      - DFS_HEARTBEAT_TIMEOUT_SECS=10
+      - DFS_FAILURE_CHECK_INTERVAL_SECS=3
+      - DFS_RECONCILIATION_INTERVAL_SECS=15
+      - DFS_INVENTORY_AUDIT_INTERVAL_SECS=60
+      - RUST_LOG=info,orchestrator=debug
+    networks:
+      - dfs-net
+    restart: unless-stopped
+
+  worker-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    image: dfs-worker:latest
+    container_name: dfs-worker-1
+    depends_on:
+      - orchestrator
+    ports:
+      - "50051:50051"
+    volumes:
+      - ./data/worker-1:/storage
+    environment:
+      - DFS_BIND_ADDR=0.0.0.0:50051
+      - DFS_ADVERTISED_ADDR=worker-1:50051
+      - DFS_ORCHESTRATOR_URL=http://orchestrator:50050
+      - DFS_STORAGE_DIR=/storage
+      - DFS_NODE_ID_FILE=/storage/.node_id
+      - RUST_LOG=info,worker=debug
+    networks:
+      - dfs-net
+    restart: unless-stopped
+
+  worker-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    image: dfs-worker:latest
+    container_name: dfs-worker-2
+    depends_on:
+      - orchestrator
+    ports:
+      - "50052:50051"
+    volumes:
+      - ./data/worker-2:/storage
+    environment:
+      - DFS_BIND_ADDR=0.0.0.0:50051
+      - DFS_ADVERTISED_ADDR=worker-2:50051
+      - DFS_ORCHESTRATOR_URL=http://orchestrator:50050
+      - DFS_STORAGE_DIR=/storage
+      - DFS_NODE_ID_FILE=/storage/.node_id
+      - RUST_LOG=info,worker=debug
+    networks:
+      - dfs-net
+    restart: unless-stopped
+
+  worker-3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    image: dfs-worker:latest
+    container_name: dfs-worker-3
+    depends_on:
+      - orchestrator
+    ports:
+      - "50053:50051"
+    volumes:
+      - ./data/worker-3:/storage
+    environment:
+      - DFS_BIND_ADDR=0.0.0.0:50051
+      - DFS_ADVERTISED_ADDR=worker-3:50051
+      - DFS_ORCHESTRATOR_URL=http://orchestrator:50050
+      - DFS_STORAGE_DIR=/storage
+      - DFS_NODE_ID_FILE=/storage/.node_id
+      - RUST_LOG=info,worker=debug
+    networks:
+      - dfs-net
+    restart: unless-stopped
+
+  web-portal:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: dfs-web-portal:latest
+    container_name: dfs-web-portal
+    depends_on:
+      - orchestrator
+    ports:
+      - "4321:4321"
+    environment:
+      - DFS_ORCHESTRATOR_HTTP_URL=http://orchestrator:3000
+      - HOST=0.0.0.0
+      - PORT=4321
+    networks:
+      - dfs-net
+    restart: unless-stopped
+
+networks:
+  dfs-net:
+    driver: bridge
