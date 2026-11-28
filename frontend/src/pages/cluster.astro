@@ -1,0 +1,8 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ClusterDashboard from '../components/ClusterDashboard';
+---
+
+<Layout title="Unit-Drive | Estado del Clúster" activeTab="cluster">
+  <ClusterDashboard client:only="react" />
+</Layout>

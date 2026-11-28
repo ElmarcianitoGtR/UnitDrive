@@ -1,0 +1,8 @@
+---
+import Layout from '../layouts/Layout.astro';
+import FileExplorer from '../components/FileExplorer';
+---
+
+<Layout title="Unit-Drive | Explorador de Archivos" activeTab="files">
+  <FileExplorer client:only="react" />
+</Layout>
