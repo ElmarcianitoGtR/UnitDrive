@@ -1,28 +1,62 @@
-# DFS-Rust (Distributed File System)
+# UnitDrive (DFS-Rust)
 
-Sistema de Archivos Distribuido de alto rendimiento, tolerante a fallos y auto-recuperable (Self-Healing), diseñado en **Rust** bajo la arquitectura de separación estricta de planos de control y de datos (estilo Google File System / HDFS).
+[![Rust](https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust)](https://www.rust-lang.org/)
+[![gRPC](https://img.shields.io/badge/gRPC-Tonic%200.14-blue?logo=grpc)](https://grpc.io/)
+[![SQLite](https://img.shields.io/badge/Metadata-SQLite%20WAL-003B57?logo=sqlite)](https://www.sqlite.org/)
+[![Astro](https://img.shields.io/badge/Web%20Portal-Astro%20SSR%20%2B%20React-BC52EE?logo=astro)](https://astro.build/)
+[![Docker](https://img.shields.io/badge/Deploy-Docker%20Compose-2496ED?logo=docker)](https://www.docker.com/)
+
+**UnitDrive** is a high-performance, fault-tolerant, self-healing **Distributed File System (DFS)** built in **Rust** with a strict separation between the **Control Plane** and the **Data Plane** (inspired by GFS/HDFS), paired with a real-time **Astro SSR + React** web portal.
 
 ---
 
-## 1. Topología del Clúster y Arquitectura General
+## Table of Contents
+
+- [Key Features](#key-features)
+- [Cluster Topology & Architecture](#cluster-topology--architecture)
+- [Tech Stack & Project Structure](#tech-stack--project-structure)
+- [Quick Start](#quick-start)
+- [Basic Operations (cURL)](#basic-operations-curl)
+- [Resilience & Self-Healing Test](#resilience--self-healing-test)
+- [Docker Ports & Services](#docker-ports--services)
+- [Documentation](#documentation)
+- [Team](#team)
+
+---
+
+## Key Features
+
+- **Strict Control / Data Plane Separation:** The `orchestrator` manages metadata, chunk placement, and health state in SQLite (WAL mode), while `worker` daemons store and stream raw binary chunks over gRPC.
+- **Content-Addressed Chunk Storage:** Files are split into verifiable chunks with SHA-256 checksums for end-to-end integrity.
+- **Anti-Affinity Replication:** Configurable replication factor (`DFS_REPLICATION_FACTOR`, default `2`) distributes replicas across distinct worker nodes.
+- **Self-Healing & Reconciliation:** Background failure detection (`FailureDetector`) and reconciliation (`ReconciliationEngine`) automatically re-replicate under-replicated chunks and purge orphaned blocks when nodes rejoin.
+- **Streaming Pipelines with Failover:** Multipart streaming uploads and chunked downloads with automatic fallback to healthy replica nodes.
+- **File Versioning:** Upload multiple versions of the same virtual path, inspect version history, download specific versions, or delete selectively.
+- **Observability Web Portal:** Live cluster health dashboard (`HEALTHY`, `DEGRADED`, `CRITICAL`), capacity telemetry, node management, and interactive file explorer.
+
+---
+
+## Cluster Topology & Architecture
 
 ```mermaid
 graph TD
-    Client[Cliente HTTP / Frontend / CLI] -->|HTTP REST / Upload & Download Streaming / Status :3000| ORQ[Orquestador - Plano de Control]
-    
-    subgraph Plano de Control
+    User[Browser / CLI / HTTP Client] -->|UI :4321| WEB[Web Portal - Astro SSR + React]
+    WEB -->|REST Proxy :3000| ORQ[Orchestrator - Control Plane]
+    User -->|HTTP REST :3000| ORQ
+
+    subgraph Control Plane
         ORQ <-->|WAL Mode / ACID| DB[(SQLite Metadata Catalog)]
-        ORQ -->|Placement Engine| PE[Motor de Colocación & Anti-Afinidad]
+        ORQ -->|Anti-Affinity| PE[Placement Engine]
         ORQ -->|Self-Healing & Audit| RE[Reconciliation Engine]
     end
 
-    subgraph Red Privada Docker (dfs-net)
-        ORQ <==>|gRPC :50050 & :50051| W1[(Worker 1)]
-        ORQ <==>|gRPC :50050 & :50051| W2[(Worker 2)]
-        ORQ <==>|gRPC :50050 & :50051| W3[(Worker 3)]
+    subgraph Private Docker Network - dfs-net
+        ORQ <==>|gRPC :50050 / :50051| W1[(Worker 1)]
+        ORQ <==>|gRPC :50050 / :50051| W2[(Worker 2)]
+        ORQ <==>|gRPC :50050 / :50051| W3[(Worker 3)]
     end
 
-    subgraph Almacenamiento Local (Content-Addressed)
+    subgraph Content-Addressed Local Storage
         W1 --- D1[data/worker-1/chunks]
         W2 --- D2[data/worker-2/chunks]
         W3 --- D3[data/worker-3/chunks]
@@ -31,28 +65,53 @@ graph TD
 
 ---
 
-## 2. Guía de Arranque Rápido en 60 Segundos
+## Tech Stack & Project Structure
 
-### Requisitos Previos
-- [Docker](https://docs.docker.com/get-docker/) y [Docker Compose](https://docs.docker.com/compose/) instalados.
-- (Opcional para desarrollo local sin Docker) Rust 1.80+ y Cargo.
+| Layer | Technology |
+| :--- | :--- |
+| **Backend & Daemons** | Rust (Workspace), Tokio, Axum 0.8, Tonic 0.14 (gRPC + Protobuf) |
+| **Metadata Catalog** | SQLite via SQLx 0.9 (ACID transactions & WAL mode) |
+| **Frontend Portal** | Astro 7 (SSR standalone), React 19, Tailwind CSS v4, Lucide Icons |
+| **Containerization** | Multi-stage Dockerfiles (`cargo-chef` for Rust, Node 22 for Astro) |
 
-### Despliegue del Clúster Completo
-Para compilar y levantar el Orquestador junto a 3 Nodos Worker independientes:
+```text
+.
+├── Cargo.toml                  # Rust workspace definition
+├── Dockerfile                  # Multi-stage cargo-chef build (orchestrator & worker)
+├── docker-compose.yml          # Full 5-service cluster (orchestrator, 3 workers, web-portal)
+├── proto/dfs.proto             # gRPC service & message contracts
+├── crates/
+│   ├── common/                 # Shared Protobuf/gRPC generated types
+│   ├── orchestrator/           # Control plane, SQLite catalog, HTTP REST API, pipelines & tests
+│   └── worker/                 # Storage daemon, content-addressed engine, heartbeats & tests
+├── frontend/                   # Astro SSR + React web dashboard & file explorer
+└── docs/                       # Architecture, execution flows and API specifications
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+- [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/)
+- *(Optional for local development)* Rust 1.85+ (`cargo`) and Node.js 22+ (`npm`)
+
+### 1. Deploy the Full Cluster with Docker
+Build and start the orchestrator, 3 worker nodes, and the web portal:
 
 ```bash
-# Construir imágenes optimizadas con cargo-chef y levantar el clúster en segundo plano
 docker compose up --build -d
 ```
 
-### Verificación del Clúster en Vivo
-Consulta el endpoint de telemetría y diagnóstico en tiempo real:
+- **Web Portal:** [http://localhost:4321](http://localhost:4321)
+- **Orchestrator REST API:** [http://localhost:3000](http://localhost:3000)
 
+### 2. Verify Cluster Health
 ```bash
 curl -s http://localhost:3000/api/v1/cluster/status | jq .
 ```
 
-Respuesta esperada:
+Expected response summary:
 ```json
 {
   "cluster_health": "HEALTHY",
@@ -70,98 +129,103 @@ Respuesta esperada:
     "replication_factor": 2
   },
   "nodes": [
-    {
-      "node_id": "...",
-      "hostname": "worker-1",
-      "network_address": "worker-1:50051",
-      "status": "HEALTHY",
-      "is_active": true
-    },
-    {
-      "node_id": "...",
-      "hostname": "worker-2",
-      "network_address": "worker-2:50051",
-      "status": "HEALTHY",
-      "is_active": true
-    },
-    {
-      "node_id": "...",
-      "hostname": "worker-3",
-      "network_address": "worker-3:50051",
-      "status": "HEALTHY",
-      "is_active": true
-    }
+    { "hostname": "worker-1", "network_address": "worker-1:50051", "status": "HEALTHY", "is_active": true },
+    { "hostname": "worker-2", "network_address": "worker-2:50051", "status": "HEALTHY", "is_active": true },
+    { "hostname": "worker-3", "network_address": "worker-3:50051", "status": "HEALTHY", "is_active": true }
   ]
 }
 ```
 
+### 3. Local Development & Tests (Without Docker)
+```bash
+# Run full Rust unit & integration test suite
+cargo test
+
+# Build frontend
+cd frontend && npm install && npm run build
+```
+
 ---
 
-## 3. Guía de Operaciones Básicas (Ejemplos cURL)
+## Basic Operations (cURL)
 
-### 3.1 Subir un Archivo (Multipart Streaming Multi-Réplica)
+### Upload a File (Multipart Streaming Multi-Replica)
 ```bash
 curl -X POST http://localhost:3000/api/v1/files/upload \
   -F "path=/docs/ejemplo.txt" \
   -F "file=@./README.md"
 ```
 
-### 3.2 Descargar un Archivo (Streaming con Failover Automático)
+### Download a File (Streaming with Automatic Failover)
 ```bash
-# Por ruta virtual:
-curl -OJ http://localhost:3000/api/v1/files/download?path=/docs/ejemplo.txt
+# By virtual path:
+curl -OJ "http://localhost:3000/api/v1/files/download?path=/docs/ejemplo.txt"
 
-# O por UUID de archivo:
+# By file UUID:
 curl -OJ http://localhost:3000/api/v1/files/<file_id>/download
 ```
 
-### 3.3 Eliminar un Archivo o Versión (con Purga Distribuida)
+### Delete a File or Specific Version (Distributed Purge)
 ```bash
-# Eliminar una versión específica:
+# Delete a specific version:
 curl -X DELETE "http://localhost:3000/api/v1/files?path=/docs/ejemplo.txt&version=1"
 
-# Eliminar archivo completo en cascada:
+# Cascade delete the entire file:
 curl -X DELETE "http://localhost:3000/api/v1/files?path=/docs/ejemplo.txt"
 ```
 
 ---
 
-## 4. Prueba de Resiliencia y Auto-Recuperación (Self-Healing)
+## Resilience & Self-Healing Test
 
-Para comprobar la tolerancia a fallos del sistema en caliente:
+Verify fault tolerance on a live running cluster:
 
-1. **Simular la caída física de un nodo:**
+1. **Simulate a node failure:**
    ```bash
    docker compose stop worker-2
    ```
-2. **Consultar el estado del clúster:**
+2. **Check cluster status:**
    ```bash
    curl -s http://localhost:3000/api/v1/cluster/status | jq .cluster_health
-   # Retornará "DEGRADED"
+   # Returns "DEGRADED"
    ```
-3. **Auto-Recuperación (Self-Healing):**
-   El reconciliador del orquestador detectará en background que las réplicas alojadas en `worker-2` quedaron por debajo del factor configurado (`DFS_REPLICATION_FACTOR=2`) y re-replicará automáticamente los fragmentos desde `worker-1` hacia `worker-3`.
-4. **Reincorporación del nodo caído:**
+3. **Automatic Self-Healing:**
+   The orchestrator's `ReconciliationEngine` detects under-replicated chunks (`DFS_REPLICATION_FACTOR=2`) and re-replicates them from `worker-1` to `worker-3` in the background.
+4. **Restore the failed node:**
    ```bash
    docker compose start worker-2
    ```
-   Al reconectarse, `worker-2` envía un latido, recibe la orden de sincronización (`trigger_full_sync = true`), el orquestador audita su inventario físico, purga cualquier bloque huérfano y el clúster retorna deterministamente a `"HEALTHY"`.
+   Upon reconnecting, `worker-2` sends a heartbeat, receives `trigger_full_sync = true`, its inventory is audited, orphaned blocks are purged, and the cluster returns to `"HEALTHY"`.
 
 ---
 
-## 5. Mapeo de Puertos y Servicios Docker
+## Docker Ports & Services
 
-| Servicio | Contenedor | Puerto Interno | Puerto Host | Protocolo | Propósito |
+| Service | Container | Internal Port | Host Port | Protocol | Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `orchestrator` | `dfs-orchestrator` | `3000` | `3000` | HTTP / REST | API de ingesta, descarga y diagnóstico |
-| `orchestrator` | `dfs-orchestrator` | `50050` | `50050` | gRPC | Handshake y latidos de workers |
-| `worker-1` | `dfs-worker-1` | `50051` | `50051` | gRPC | Storage Daemon (Nodo 1) |
-| `worker-2` | `dfs-worker-2` | `50051` | `50052` | gRPC | Storage Daemon (Nodo 2) |
-| `worker-3` | `dfs-worker-3` | `50051` | `50053` | gRPC | Storage Daemon (Nodo 3) |
+| `web-portal` | `dfs-web-portal` | `4321` | `4321` | HTTP | Astro SSR Web UI & Proxy API |
+| `orchestrator` | `dfs-orchestrator` | `3000` | `3000` | HTTP / REST | File ingestion, download & telemetry API |
+| `orchestrator` | `dfs-orchestrator` | `50050` | `50050` | gRPC | Worker registration & heartbeat receiver |
+| `worker-1` | `dfs-worker-1` | `50051` | `50051` | gRPC | Storage Daemon (Node 1) |
+| `worker-2` | `dfs-worker-2` | `50051` | `50052` | gRPC | Storage Daemon (Node 2) |
+| `worker-3` | `dfs-worker-3` | `50051` | `50053` | gRPC | Storage Daemon (Node 3) |
 
 ---
 
-## 6. Documentación Detallada
-- [Arquitectura Conceptual y Componentes](docs/architecture.md)
-- [Diagramas de Flujo y Secuencia Mermaid](docs/flows.md)
-- [Especificación Completa de la API (REST y gRPC)](docs/api.md)
+## Documentation
+
+- [System Architecture & Components](docs/architecture.md)
+- [Execution Flows & Mermaid Diagrams](docs/flows.md)
+- [REST & gRPC API Specification](docs/api.md)
+
+---
+
+## Team
+
+| Contributor | Role / Focus Area |
+| :--- | :--- |
+| **Elmarcianito.GtR** | Workspace Setup, Protobuf/gRPC Contracts, SQLite Catalog & Docker Orchestration |
+| **Misael1989** | Worker Storage Engine, Content-Addressed Chunks, Heartbeat & Worker gRPC |
+| **javyto1111** | Placement Engine, Failure Detector, Cluster Telemetry & Reconciliation Engine |
+| **pepemiliano3-crypto** | Streaming Upload/Download/Delete Pipelines & HTTP REST API |
+| **Maxo2006** | Technical Documentation & Astro SSR / React Web Portal |
